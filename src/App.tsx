@@ -946,6 +946,11 @@ export default function App() {
   // Close drawer on Escape
   useEffect(() => {
     if (!menuOpen) return;
+    drawerRef.current?.querySelector('button')?.focus();
+    const dismiss = (event: Event) => {
+      const target = event.target as Node;
+      if (!drawerRef.current?.contains(target) && !menuBtnRef.current?.contains(target)) setMenuOpen(false);
+    };
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setMenuOpen(false);
@@ -953,7 +958,13 @@ export default function App() {
       }
     };
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    document.addEventListener('pointerdown', dismiss);
+    document.addEventListener('focusin', dismiss);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      document.removeEventListener('pointerdown', dismiss);
+      document.removeEventListener('focusin', dismiss);
+    };
   }, [menuOpen]);
 
   const toggleTheme = () => {
@@ -1249,6 +1260,7 @@ export default function App() {
                 </button>
               </li>
             ))}
+            <li><a className="nav-link" href="https://ichenney.com/lab/">← Chenney Lab</a></li>
           </ul>
         </div>
       ) : null}
@@ -1259,6 +1271,7 @@ export default function App() {
 
       <footer className="site-footer">
         <div className="footer-inner">
+          <a href="https://ichenney.com/lab/">← Chenney Lab</a>
           <span>© 2026 紫微研习室 · 传统文化学习与研究 · 本地浏览器运算</span>
           <span>
             <a href="https://github.com/Renhuai123/ziwei-doushu" target="_blank" rel="noreferrer">

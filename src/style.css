@@ -521,6 +521,9 @@ textarea {
 }
 
 .nav-drawer {
+  max-height: calc(100dvh - 5rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
   margin: 0;
   inset: unset;
   position: fixed;

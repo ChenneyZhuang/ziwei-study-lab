@@ -24,28 +24,38 @@ export default function Library() {
   const [source, setSource] = useState<'classics' | 'tianji'>('classics');
   const [entries, setEntries] = useState<Tianji[]>([]);
   const [passages, setPassages] = useState<Passage[]>([]);
+  const [limit, setLimit] = useState(12);
+  const [retry, setRetry] = useState(0);
   const [loadError, setLoadError] = useState(false);
 
   useEffect(() => {
+    setLimit(12);
     setLoadError(false);
     const url = source === 'tianji' ? './data/tianji.json' : './data/quanshu-wikisource.json';
     if ((source === 'tianji' && entries.length) || (source === 'classics' && passages.length)) return;
-    fetch(url)
+    const controller = new AbortController();
+    fetch(url, { signal: controller.signal })
       .then((r) => {
         if (!r.ok) throw Error();
         return r.json();
       })
-      .then((data) => (source === 'tianji' ? setEntries(data) : setPassages(data)))
-      .catch(() => setLoadError(true));
-  }, [source, entries.length, passages.length]);
+      .then((data) => {
+        if (controller.signal.aborted) return;
+        if (!Array.isArray(data) || !data.length) throw Error();
+        if (source === 'tianji') setEntries(data);
+        else setPassages(data);
+      })
+      .catch(() => { if (!controller.signal.aborted) setLoadError(true); });
+    return () => controller.abort();
+  }, [source, entries.length, passages.length, retry]);
 
   const hits = useMemo(
-    () => (query.trim() ? passages.filter((x) => `${x.text}${x.section}`.includes(query.trim())).slice(0, 80) : []),
+    () => (query.trim() ? passages.filter((x) => `${x.text}${x.section}`.includes(query.trim())) : []),
     [query, passages],
   );
   const teacher = useMemo(
     () =>
-      query.trim() ? entries.filter((x) => `${x.quote}${x.h2}${x.h3}`.includes(query.trim())).slice(0, 80) : [],
+      query.trim() ? entries.filter((x) => `${x.quote}${x.h2}${x.h3}`.includes(query.trim())) : [],
     [query, entries],
   );
 
@@ -104,7 +114,7 @@ export default function Library() {
                 className="input"
                 style={{ paddingLeft: 36 }}
                 value={query}
-                onChange={(e) => setQuery(e.target.value)}
+                onChange={(e) => { setQuery(e.target.value); setLimit(12); }}
                 placeholder="搜索星曜、宫位或关键词"
               />
             </div>
@@ -112,18 +122,20 @@ export default function Library() {
         </div>
       </div>
 
-      {source === 'classics' ? (
+      {loadError ? (
+        <div role="alert" className="field-error">资料读取失败。 <button className="seg-btn" onClick={() => setRetry(n => n + 1)}>重新加载</button></div>
+      ) : !query.trim() ? <p role="status">输入星曜、宫位或关键词开始检索。</p> : source === 'classics' ? (
         <>
           <div className="btn-row" style={{ justifyContent: 'space-between' }}>
-            <span className="small secondary">
+            <span role="status" className="small secondary">
               {passages.length
-                ? `搜索“${query || '…'}” · ${hits.length} 条结果${hits.length === 80 ? '（最多显示 80 条）' : ''}`
+                ? `搜索“${query || '…'}” · ${hits.length} 条结果，已显示 ${Math.min(limit, hits.length)} 条`
                 : '正在读取典籍…'}
             </span>
             <span className="small muted">维基文库简体显示版本 · 共 {passages.length} 条片段</span>
           </div>
           <div className="split-grid-2">
-            {hits.map((h, i) => {
+            {hits.slice(0, limit).map((h, i) => {
               const decoded = explainClassicExcerpt(h.text, h.section, 'quanshu');
               return (
                 <article className="card page-stack" style={{ gap: '0.6rem' }} key={`${h.anchor}-${i}`}>
@@ -164,15 +176,15 @@ export default function Library() {
       ) : (
         <>
           <div className="btn-row" style={{ justifyContent: 'space-between' }}>
-            <span className="small secondary">
+            <span role="status" className="small secondary">
               {entries.length
-                ? `搜索“${query || '…'}” · ${teacher.length} 条结果${teacher.length === 80 ? '（最多显示 80 条）' : ''}`
+                ? `搜索“${query || '…'}” · ${teacher.length} 条结果，已显示 ${Math.min(limit, teacher.length)} 条`
                 : '正在读取语料…'}
             </span>
             <span className="small muted">仅供非商业学习 · CC BY-NC-SA 4.0</span>
           </div>
           <div className="split-grid-2">
-            {teacher.map((item, i) => {
+            {teacher.slice(0, limit).map((item, i) => {
               const decoded = explainClassicExcerpt(item.quote, `${item.h2} ${item.h3 || ''}`, 'tianji');
               return (
                 <article className="card page-stack" style={{ gap: '0.6rem' }} key={i}>
@@ -218,7 +230,9 @@ export default function Library() {
         </>
       )}
 
-      {loadError ? <div className="field-error">资料读取失败，请刷新页面重试。</div> : null}
+      {limit < (source === 'classics' ? hits.length : teacher.length) && (
+        <button className="seg-btn" onClick={() => setLimit(n => n + 12)}>显示更多段落 ↓</button>
+      )}
 
       <p className="field-hint">
         《紫微斗数全书》来自
