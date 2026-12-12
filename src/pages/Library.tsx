@@ -28,7 +28,7 @@ export default function Library() {
 
   useEffect(() => {
     setLoadError(false);
-    const url = source === 'tianji' ? '/data/tianji.json' : '/data/quanshu-wikisource.json';
+    const url = source === 'tianji' ? './data/tianji.json' : './data/quanshu-wikisource.json';
     if ((source === 'tianji' && entries.length) || (source === 'classics' && passages.length)) return;
     fetch(url)
       .then((r) => {
@@ -226,7 +226,7 @@ export default function Library() {
           维基文库
         </a>
         的简体显示版本，已分段以便检索；并非影印本，请回到原页面核对上下文。《天纪》引文著作权归原权利人，本站按上游提供的非商业学习许可展示。
-        <a href="/data/TIANJI-LICENSE.md" target="_blank" rel="noreferrer">
+        <a href="./data/TIANJI-LICENSE.md" target="_blank" rel="noreferrer">
           查看许可
         </a>
       </p>

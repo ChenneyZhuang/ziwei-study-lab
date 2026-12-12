@@ -1265,7 +1265,7 @@ export default function App() {
               上游开源引擎与数据来源 <ArrowUpRight size={12} aria-hidden="true" />
             </a>{' '}
             ·{' '}
-            <a href="/UPSTREAM-LICENSE.txt" target="_blank" rel="noreferrer">
+            <a href="./UPSTREAM-LICENSE.txt" target="_blank" rel="noreferrer">
               MIT 许可
             </a>
           </span>

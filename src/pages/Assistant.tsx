@@ -39,12 +39,12 @@ export default function Assistant({ result, goChart }: { result: ChartResult | n
   const [tianji, setTianji] = useState<TianjiNote[]>([]);
 
   useEffect(() => {
-    fetch('/data/quanshu-wikisource.json')
+    fetch('./data/quanshu-wikisource.json')
       .then((r) => (r.ok ? r.json() : []))
       .then(setPassages)
       .catch(() => setPassages([]));
 
-    fetch('/data/tianji.json')
+    fetch('./data/tianji.json')
       .then((r) => (r.ok ? r.json() : []))
       .then(setTianji)
       .catch(() => setTianji([]));

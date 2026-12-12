@@ -2,6 +2,8 @@
 
 # 紫微研习室 · Ziwei Study Lab
 
+[在线打开研习室](https://chenneyzhuang.github.io/ziwei-study-lab/)
+
 **纯浏览器本地运行 · 严肃历法口径 · 全程大白话解读 · 双人合盘与古籍解码工作台**
 
 [![CI](https://github.com/ChenneyZhuang/ziwei-study-lab/actions/workflows/ci.yml/badge.svg)](https://github.com/ChenneyZhuang/ziwei-study-lab/actions/workflows/ci.yml)
@@ -142,7 +144,7 @@ npm run dev
 - **构建配置**：
   - **Build command**: `npm run build`
   - **Output directory**: `dist`
-- **路径提示**：应用内会通过根相对路径加载 `/data/quanshu-wikisource.json`、`/data/tianji.json` 和 `/UPSTREAM-LICENSE.txt`，因此请部署在**域名或子域名的根路径 `/` 下**（例如 `https://your-site.vercel.app/`）。
+- 静态部署支持子目录。例如运行 `npm run build -- --base=/ziwei-study-lab/`，并保留 dist 中的语料和许可文件。
 
 ---
 
