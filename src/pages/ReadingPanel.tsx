@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowDown, ArrowRight, BookOpen, Copy, Printer, Sparkles } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ArrowDown, ArrowRight, BookOpen, ChevronLeft, ChevronRight, Copy, Printer, Sparkles } from 'lucide-react';
 import { READING_TOPICS, getReading, readingOverview, readingText } from '../reading';
 import { explainPatternPlain } from '../classic-plain';
 import { BRANCH_NAMES, major, type ChartResult } from '../core';
@@ -9,28 +9,58 @@ export default function ReadingPanel({
   topicId,
   onSelectTopic,
   onOpenDataset,
+  onOpenLibrary,
 }: {
   result: ChartResult;
   topicId: string;
   onSelectTopic: (id: string) => void;
   onOpenDataset: () => void;
+  onOpenLibrary?: (query: string) => void;
 }) {
   const [copyState, setCopyState] = useState('');
+  const [canScrollLeft, setCanScrollLeft] = useState(false);
+  const [canScrollRight, setCanScrollRight] = useState(true);
   const topicsRef = useRef<HTMLDivElement>(null);
+
+  const syncScrollEdges = useCallback(() => {
+    const el = topicsRef.current;
+    if (!el) return;
+    setCanScrollLeft(el.scrollLeft > 4);
+    setCanScrollRight(el.scrollLeft + el.clientWidth < el.scrollWidth - 4);
+  }, []);
+
+  useEffect(() => {
+    syncScrollEdges();
+    const el = topicsRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(syncScrollEdges);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [syncScrollEdges]);
 
   useEffect(() => {
     const list = topicsRef.current;
     const active = list?.querySelector<HTMLElement>('[aria-selected="true"]');
-    if (active && typeof active.scrollIntoView === 'function') {
+    if (list && active) {
       const reduced =
         typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-      active.scrollIntoView({
-        block: 'nearest',
-        inline: 'nearest',
-        behavior: reduced ? 'auto' : 'smooth',
-      });
+      const targetLeft = active.offsetLeft - (list.clientWidth - active.offsetWidth) / 2;
+      if (typeof list.scrollTo === 'function') {
+        list.scrollTo({
+          left: Math.max(0, targetLeft),
+          behavior: reduced ? 'auto' : 'smooth',
+        });
+      }
+      requestAnimationFrame(syncScrollEdges);
     }
-  }, [topicId]);
+  }, [topicId, syncScrollEdges]);
+
+  const nudgeTabs = (dir: -1 | 1) => {
+    const list = topicsRef.current;
+    if (!list) return;
+    const step = Math.max(160, Math.round(list.clientWidth * 0.65));
+    list.scrollBy({ left: dir * step, behavior: 'smooth' });
+  };
 
   const topic = READING_TOPICS.find((t) => t.id === topicId) ?? READING_TOPICS[0];
   const localDate = () => {
@@ -110,31 +140,56 @@ export default function ReadingPanel({
       ) : null}
 
       <div>
-        <div className="small muted" style={{ marginBottom: 2 }}>
-          左右滑动或方向键切换全部 13 个解读主题 →
+        <div className="small muted" style={{ marginBottom: 4 }}>
+          左右滑动、点击两侧箭头或用方向键切换全部 13 个解读主题
         </div>
-        <div className="reading-tabs-shell">
-          <div ref={topicsRef} className="reading-topic-list" role="tablist" aria-label="选择解读主题">
-            {READING_TOPICS.map((t, idx) => {
-              const selected = topicId === t.id;
-              return (
-                <button
-                  key={t.id}
-                  id={`tab-${t.id}`}
-                  role="tab"
-                  type="button"
-                  className="reading-tab"
-                  aria-selected={selected}
-                  aria-controls={`panel-${topic.id}`}
-                  tabIndex={selected ? 0 : -1}
-                  onClick={() => onSelectTopic(t.id)}
-                  onKeyDown={(e) => handleTabKeyDown(e, idx)}
-                >
-                  {t.label}
-                </button>
-              );
-            })}
+        <div className="reading-tabs-bar">
+          <button
+            type="button"
+            className="tabs-nudge-btn"
+            aria-label="向左滚动解读主题"
+            disabled={!canScrollLeft}
+            onClick={() => nudgeTabs(-1)}
+          >
+            <ChevronLeft size={16} aria-hidden="true" />
+          </button>
+          <div className={`reading-tabs-shell ${canScrollLeft ? 'can-scroll-left' : ''} ${canScrollRight ? 'can-scroll-right' : ''}`}>
+            <div
+              ref={topicsRef}
+              className="reading-topic-list"
+              role="tablist"
+              aria-label="选择解读主题"
+              onScroll={syncScrollEdges}
+            >
+              {READING_TOPICS.map((t, idx) => {
+                const selected = topicId === t.id;
+                return (
+                  <button
+                    key={t.id}
+                    id={`tab-${t.id}`}
+                    role="tab"
+                    type="button"
+                    className="reading-tab"
+                    aria-selected={selected}
+                    tabIndex={selected ? 0 : -1}
+                    onClick={() => onSelectTopic(t.id)}
+                    onKeyDown={(e) => handleTabKeyDown(e, idx)}
+                  >
+                    {t.label}
+                  </button>
+                );
+              })}
+            </div>
           </div>
+          <button
+            type="button"
+            className="tabs-nudge-btn"
+            aria-label="向右滚动解读主题"
+            disabled={!canScrollRight}
+            onClick={() => nudgeTabs(1)}
+          >
+            <ChevronRight size={16} aria-hidden="true" />
+          </button>
         </div>
       </div>
 
@@ -455,6 +510,23 @@ export default function ReadingPanel({
                       .join('、') || '无'}
                     。
                   </p>
+                  {onOpenLibrary ? (
+                    <div className="btn-row" style={{ gap: '0.45rem' }}>
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-sm"
+                        onClick={() => {
+                          const firstStar =
+                            reading.palace.stars.find((s) => s.type === 'major')?.name ||
+                            reading.palace.borrowedStars?.[0] ||
+                            reading.palace.name;
+                          onOpenLibrary(firstStar);
+                        }}
+                      >
+                        <BookOpen size={14} aria-hidden="true" /> 在典籍中查阅相关原文
+                      </button>
+                    </div>
+                  ) : null}
                 </div>
               </details>
             </div>

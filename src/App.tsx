@@ -96,7 +96,6 @@ function CelestialWheel() {
         <circle cx="180" cy="180" r="158" fill="none" stroke="var(--border-ui)" strokeWidth="1.2" />
         <circle cx="180" cy="180" r="134" fill="none" stroke="var(--accent)" strokeWidth="1" strokeDasharray="3 4" />
         <circle cx="180" cy="180" r="102" fill="none" stroke="var(--border-subtle)" strokeWidth="1" />
-        <circle cx="180" cy="180" r="54" fill="var(--bg-surface)" stroke="var(--accent)" strokeWidth="1.2" />
         {Array.from({ length: 12 }, (_, i) => {
           const a = (i * Math.PI) / 6 - Math.PI / 2;
           const x1 = 180 + 102 * Math.cos(a);
@@ -137,6 +136,7 @@ function CelestialWheel() {
           strokeWidth="1.2"
           strokeOpacity="0.65"
         />
+        <circle cx="180" cy="180" r="56" fill="var(--bg-surface)" stroke="var(--accent)" strokeWidth="1.2" />
         <text
           x="180"
           y="174"
@@ -206,7 +206,7 @@ function Home({
             都是一场安静的秩序探索。
           </h1>
           <p className="hero-subtitle">
-            在星曜亮度、三方四正、古典文献与不同排盘口径之间，建立可核对、可比较、不盲从的个人紫微研习空间。
+            在星曜亮度、三方四正、古典文献与不同排盘口径之间，建立可核对、<span style={{ whiteSpace: 'nowrap' }}>可比较</span>、不盲从的个人紫微研习空间。
           </p>
           <div className="btn-row">
             <button type="button" className="btn btn-primary" onClick={() => go('chart')}>
@@ -222,41 +222,44 @@ function Home({
         <CelestialWheel />
       </section>
 
-      {/* Famous Sample Presets from upstream famous.ts */}
+      {/* Famous Sample Presets */}
       <section className="card page-stack" style={{ gap: '0.85rem' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem' }}>
           <div>
-            <div className="eyebrow">FAMOUS SAMPLES · 上游案例库</div>
+            <div className="eyebrow">CLASSIC EXAMPLES · 经典名人样本</div>
             <h2 style={{ fontSize: '1.2rem' }}>一键载入经典样本对比</h2>
           </div>
           <span className="small muted">以下出生时辰为公开资料估算值，仅供格判对照学习</span>
         </div>
         <div className="split-grid-3">
-          {featuredPeople.map((person) => (
-            <button
-              type="button"
-              key={person.id}
-              className="feature-card"
-              style={{ textAlign: 'left', cursor: 'pointer', padding: '0.95rem 1rem' }}
-              onClick={() => onFamous(person)}
-            >
-              <div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
-                  <strong>{person.name}</strong>
-                  <span className="meta-pill">{person.category}</span>
+          {featuredPeople.map((person) => {
+            const isoDate = `${person.year}-${String(person.month).padStart(2, '0')}-${String(person.day).padStart(2, '0')}`;
+            return (
+              <button
+                type="button"
+                key={person.id}
+                className="feature-card"
+                style={{ textAlign: 'left', cursor: 'pointer', padding: '0.95rem 1rem' }}
+                onClick={() => onFamous(person)}
+              >
+                <div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+                    <strong>{person.name}</strong>
+                    <span className="meta-pill">{person.category}</span>
+                  </div>
+                  <div className="small muted" style={{ marginTop: 2 }}>
+                    {person.description} · <span className="mono" style={{ whiteSpace: 'nowrap' }}>{isoDate}</span>
+                  </div>
+                  <p className="small secondary" style={{ marginTop: 6 }}>
+                    {person.notable}
+                  </p>
                 </div>
-                <div className="small muted" style={{ marginTop: 2 }}>
-                  {person.description} · {person.year}-{person.month}-{person.day}
-                </div>
-                <p className="small secondary" style={{ marginTop: 6 }}>
-                  {person.notable}
-                </p>
-              </div>
-              <span className="small" style={{ color: 'var(--accent-strong)', fontWeight: 700 }}>
-                载入排盘 <ArrowRight size={13} style={{ verticalAlign: '-2px' }} aria-hidden="true" />
-              </span>
-            </button>
-          ))}
+                <span className="small" style={{ color: 'var(--accent-strong)', fontWeight: 700 }}>
+                  载入排盘 <ArrowRight size={13} style={{ verticalAlign: '-2px' }} aria-hidden="true" />
+                </span>
+              </button>
+            );
+          })}
         </div>
       </section>
 
@@ -325,6 +328,21 @@ function Home({
   );
 }
 
+type ChartViewLayer = 'natal' | 'decade' | 'small' | 'year' | 'month' | 'day' | 'hour' | 'fly';
+
+export type ChartViewState = {
+  readingTopic: string;
+  selected: number | null;
+  view: ChartViewLayer;
+  date: string;
+  flowTime: string;
+};
+
+function defaultFlowDate(): string {
+  const d = new Date();
+  return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+}
+
 export function ChartPage({
   form,
   setForm,
@@ -338,6 +356,9 @@ export function ChartPage({
   exportSaved,
   importSaved,
   storageError,
+  onOpenLibrary,
+  viewState,
+  onViewStateChange,
 }: {
   form: BirthForm;
   setForm: (x: BirthForm) => void;
@@ -351,21 +372,34 @@ export function ChartPage({
   exportSaved: () => void;
   importSaved: (file: File) => void;
   storageError: string;
+  onOpenLibrary?: (query: string) => void;
+  viewState?: ChartViewState;
+  onViewStateChange?: (updater: (prev: ChartViewState) => ChartViewState) => void;
 }) {
   const [error, setError] = useState('');
   const [formOpen, setFormOpen] = useState(!result);
-  const [readingTopic, setReadingTopic] = useState('overview');
-  const [selected, setSelected] = useState<number | null>(null);
-  const [view, setView] = useState<'natal' | 'decade' | 'small' | 'year' | 'month' | 'day' | 'hour' | 'fly'>('natal');
-  const [date, setDate] = useState(() => {
-    const d = new Date();
-    return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
-  });
-  const [flowTime, setFlowTime] = useState('12:00');
+  const [localViewState, setLocalViewState] = useState<ChartViewState>(() => ({
+    readingTopic: 'overview',
+    selected: null,
+    view: 'natal',
+    date: defaultFlowDate(),
+    flowTime: '12:00',
+  }));
+  const activeView = viewState ?? localViewState;
+  const updateView = onViewStateChange ?? setLocalViewState;
+  const { readingTopic, selected, view, date, flowTime } = activeView;
+  const setReadingTopic = (val: string) => updateView((prev) => ({ ...prev, readingTopic: val }));
+  const setSelected = (val: number | null) => updateView((prev) => ({ ...prev, selected: val }));
+  const setView = (val: ChartViewLayer) => updateView((prev) => ({ ...prev, view: val }));
+  const setDate = (val: string) => updateView((prev) => ({ ...prev, date: val }));
+  const setFlowTime = (val: string) => updateView((prev) => ({ ...prev, flowTime: val }));
 
+  const prevResultIdRef = useRef<string | undefined>(result?.id);
   useEffect(() => {
-    setReadingTopic('overview');
-    setSelected(null);
+    if (prevResultIdRef.current !== result?.id) {
+      prevResultIdRef.current = result?.id;
+      updateView((prev) => ({ ...prev, readingTopic: 'overview', selected: null }));
+    }
   }, [result?.id]);
 
   const selectTopic = (id: string) => {
@@ -543,11 +577,17 @@ export function ChartPage({
         open={formOpen}
         onToggle={(e) => setFormOpen(e.currentTarget.open)}
       >
-        <summary style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', listStyle: 'none' }}>
-          <span>
+        <summary style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.65rem', listStyle: 'none' }}>
+          <span style={{ minWidth: 0 }}>
             <strong>出生资料</strong>
-            <span className="small muted" style={{ marginLeft: 10 }}>
-              {result ? `${form.name || '未命名'} · ${form.date} ${form.time || ''}` : '填写出生日期与时间'}
+            <span className="small muted" style={{ marginLeft: 8 }}>
+              {result ? (
+                <>
+                  {form.name || '未命名'} · <span className="mono" style={{ whiteSpace: 'nowrap' }}>{form.date}</span> {form.time || ''}
+                </>
+              ) : (
+                '填写出生日期与时间'
+              )}
             </span>
           </span>
           <span className="meta-pill">
@@ -695,6 +735,7 @@ export function ChartPage({
                   topicId={readingTopic}
                   onSelectTopic={selectTopic}
                   onOpenDataset={() => go('research')}
+                  onOpenLibrary={onOpenLibrary}
                 />
               ) : (
                 <div className="card">
@@ -746,33 +787,110 @@ export function ChartPage({
                   </div>
 
                   {view !== 'natal' && view !== 'fly' ? (
-                    <div className="form-grid" style={{ maxWidth: 460 }}>
-                      <div className="form-field">
-                        <label className="form-label" htmlFor="flow-date-input">
-                          查看日期
-                        </label>
-                        <input
-                          id="flow-date-input"
-                          className="input"
-                          type="date"
-                          min="1900-01-01"
-                          max="2100-12-31"
-                          value={date}
-                          onChange={(e) => setDate(e.target.value)}
-                        />
-                      </div>
-                      {view === 'hour' ? (
-                        <div className="form-field">
-                          <label className="form-label" htmlFor="flow-time-input">
-                            查看时间
+                    <div className="flow-controls-stack">
+                      <div className="flow-date-row">
+                        <div className="form-field" style={{ flex: '1 1 180px' }}>
+                          <label className="form-label" htmlFor="flow-date-input">
+                            查看日期
                           </label>
-                          <input
-                            id="flow-time-input"
-                            className="input"
-                            type="time"
-                            value={flowTime}
-                            onChange={(e) => setFlowTime(e.target.value)}
-                          />
+                          <div style={{ display: 'flex', gap: '0.35rem', alignItems: 'center' }}>
+                            <input
+                              id="flow-date-input"
+                              className="input"
+                              type="date"
+                              min="1900-01-01"
+                              max="2100-12-31"
+                              value={date}
+                              onChange={(e) => setDate(e.target.value)}
+                            />
+                            {(view === 'year' || view === 'month' || view === 'day') ? (
+                              <div className="btn-row" style={{ gap: '0.25rem', flexWrap: 'nowrap' }}>
+                                <button
+                                  type="button"
+                                  className="btn btn-secondary btn-sm"
+                                  aria-label={view === 'year' ? '上一年' : view === 'month' ? '上一月' : '上一日'}
+                                  onClick={() => {
+                                    const d = new Date(`${date || '2026-01-01'}T12:00:00Z`);
+                                    if (Number.isNaN(d.getTime())) return;
+                                    if (view === 'year') d.setUTCFullYear(d.getUTCFullYear() - 1);
+                                    else if (view === 'month') d.setUTCMonth(d.getUTCMonth() - 1);
+                                    else d.setUTCDate(d.getUTCDate() - 1);
+                                    const next = d.toISOString().slice(0, 10);
+                                    if (next >= '1900-01-01' && next <= '2100-12-31') setDate(next);
+                                  }}
+                                >
+                                  −1
+                                </button>
+                                <button
+                                  type="button"
+                                  className="btn btn-ghost btn-sm"
+                                  onClick={() => {
+                                    const d = new Date();
+                                    setDate(new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10));
+                                  }}
+                                >
+                                  此刻
+                                </button>
+                                <button
+                                  type="button"
+                                  className="btn btn-secondary btn-sm"
+                                  aria-label={view === 'year' ? '下一年' : view === 'month' ? '下一月' : '下一日'}
+                                  onClick={() => {
+                                    const d = new Date(`${date || '2026-01-01'}T12:00:00Z`);
+                                    if (Number.isNaN(d.getTime())) return;
+                                    if (view === 'year') d.setUTCFullYear(d.getUTCFullYear() + 1);
+                                    else if (view === 'month') d.setUTCMonth(d.getUTCMonth() + 1);
+                                    else d.setUTCDate(d.getUTCDate() + 1);
+                                    const next = d.toISOString().slice(0, 10);
+                                    if (next >= '1900-01-01' && next <= '2100-12-31') setDate(next);
+                                  }}
+                                >
+                                  +1
+                                </button>
+                              </div>
+                            ) : null}
+                          </div>
+                        </div>
+                        {view === 'hour' ? (
+                          <div className="form-field" style={{ flex: '0 1 150px' }}>
+                            <label className="form-label" htmlFor="flow-time-input">
+                              查看时间
+                            </label>
+                            <input
+                              id="flow-time-input"
+                              className="input"
+                              type="time"
+                              value={flowTime}
+                              onChange={(e) => setFlowTime(e.target.value)}
+                            />
+                          </div>
+                        ) : null}
+                      </div>
+
+                      {view === 'decade' ? (
+                        <div className="decade-strip" role="group" aria-label="快捷切换十年大限">
+                          {result.chart.daXians.slice(0, 9).map((dx) => {
+                            const active = decade?.startAge === dx.startAge;
+                            const pal = result.chart.palaces.find((p) => p.branch === dx.palaceBranch);
+                            const birthYear = Number(result.effectiveDate.slice(0, 4));
+                            const targetYear = Math.min(2099, Math.max(1900, birthYear + dx.startAge - 1));
+                            const targetDate = `${targetYear}-07-01`;
+                            return (
+                              <button
+                                key={dx.startAge}
+                                type="button"
+                                className={`decade-chip ${active ? 'active' : ''}`}
+                                aria-pressed={active}
+                                onClick={() => {
+                                  setDate(targetDate);
+                                  selectPalace(dx.palaceBranch);
+                                }}
+                              >
+                                <span className="mono">{dx.startAge}–{dx.endAge}</span>
+                                <span>{pal?.name.replace(/宫$/, '') || ''}</span>
+                              </button>
+                            );
+                          })}
                         </div>
                       ) : null}
                     </div>
@@ -780,21 +898,32 @@ export function ChartPage({
                 </div>
 
                 {view !== 'natal' ? (
-                  <div className="info-banner small">
-                    {overlayText}{' '}
-                    {list?.length ? ` ${list.map((name, i) => `${name}化${['禄', '权', '科', '忌'][i]}`).join(' / ')}。` : ''}
-                    {scope ? ' 运限宫位与四化采用 iztro 口径，未显示全部流曜；查看时间按所填钟表时间处理。' : ''}
-                    {' 解读面板基于本命盘，不随此处切换。'}
-                    {view === 'fly' ? (
-                      <button
-                        type="button"
-                        className="btn btn-ghost btn-sm"
-                        style={{ marginLeft: 8 }}
-                        onClick={() => document.getElementById('palace-detail')?.scrollIntoView({ behavior: 'smooth' })}
-                      >
-                        查看所选宫位详情
-                      </button>
-                    ) : null}
+                  <div className="layer-status-bar small">
+                    <span>
+                      {overlayText}{' '}
+                      {list?.length ? ` ${list.map((name, i) => `${name}化${['禄', '权', '科', '忌'][i]}`).join(' / ')}。` : ''}
+                      {scope ? ' 运限宫位与四化采用 iztro 口径；解读面板基于本命盘。' : ' 解读面板基于本命盘。'}
+                    </span>
+                    <div className="btn-row" style={{ gap: '0.4rem' }}>
+                      {highlightBranch !== undefined && selected !== highlightBranch ? (
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          onClick={() => selectPalace(highlightBranch)}
+                        >
+                          回到{layerLabel}宫位
+                        </button>
+                      ) : null}
+                      {view === 'fly' ? (
+                        <button
+                          type="button"
+                          className="btn btn-ghost btn-sm"
+                          onClick={() => document.getElementById('palace-detail')?.scrollIntoView({ behavior: 'smooth' })}
+                        >
+                          查看所选宫位详情
+                        </button>
+                      ) : null}
+                    </div>
                   </div>
                 ) : null}
 
@@ -817,7 +946,14 @@ export function ChartPage({
                 </div>
               </section>
 
-              <PalaceDetail result={result} branch={selected} overlay={overlay} overlayLabel={layerLabel} />
+              <PalaceDetail
+                result={result}
+                branch={selected}
+                overlay={overlay}
+                overlayLabel={layerLabel}
+                onSelectPalace={selectPalace}
+                onOpenLibrary={onOpenLibrary}
+              />
 
               <section className="card page-stack" style={{ gap: '0.6rem' }}>
                 <div className="eyebrow">CALCULATION NOTES</div>
@@ -888,6 +1024,18 @@ export default function App() {
   const [navCompact, setNavCompact] = useState(false);
   const [toast, setToast] = useState('');
   const [theme, setTheme] = useState<'light' | 'dark'>('light');
+  const [libraryReq, setLibraryReq] = useState<{ query: string; seq: number }>({ query: '', seq: 0 });
+  const [chartViewState, setChartViewState] = useState<ChartViewState>(() => ({
+    readingTopic: 'overview',
+    selected: null,
+    view: 'natal',
+    date: defaultFlowDate(),
+    flowTime: '12:00',
+  }));
+
+  useEffect(() => {
+    setChartViewState((prev) => ({ ...prev, readingTopic: 'overview', selected: null }));
+  }, [result?.id]);
 
   const headerRef = useRef<HTMLDivElement>(null);
   const drawerRef = useRef<HTMLDivElement>(null);
@@ -913,7 +1061,7 @@ export default function App() {
   useEffect(() => {
     const el = headerRef.current;
     if (!el || typeof ResizeObserver === 'undefined') return;
-    const check = () => setNavCompact(el.clientWidth < 1100);
+    const check = () => setNavCompact(el.clientWidth < 1160);
     check();
     const ro = new ResizeObserver(check);
     ro.observe(el);
@@ -989,6 +1137,11 @@ export default function App() {
     if (typeof window !== 'undefined') {
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }
+  };
+
+  const openLibraryWith = (q: string) => {
+    setLibraryReq((prev) => ({ query: q, seq: prev.seq + 1 }));
+    go('library');
   };
 
   const notify = (x: string) => {
@@ -1140,11 +1293,14 @@ export default function App() {
         exportSaved={exportSaved}
         importSaved={importSaved}
         storageError={storageError}
+        onOpenLibrary={openLibraryWith}
+        viewState={chartViewState}
+        onViewStateChange={setChartViewState}
       />
     ) : page === 'assistant' ? (
       <Assistant key={current?.id || 'empty'} result={current} goChart={() => go('chart')} />
     ) : page === 'library' ? (
-      <Library />
+      <Library initialQuery={libraryReq.query} initialSeq={libraryReq.seq} currentChart={current} />
     ) : page === 'compare' ? (
       <Compare
         form={form}
@@ -1221,16 +1377,16 @@ export default function App() {
               {theme === 'dark' ? (
                 <>
                   <Sun size={15} aria-hidden="true" />
-                  <span>宣纸</span>
+                  <span className="theme-toggle-label">宣纸</span>
                 </>
               ) : (
                 <>
                   <Moon size={15} aria-hidden="true" />
-                  <span>星夜</span>
+                  <span className="theme-toggle-label">星夜</span>
                 </>
               )}
             </button>
-            <button type="button" className="btn btn-primary btn-sm" onClick={() => go('chart')}>
+            <button type="button" className="btn btn-primary btn-sm header-open-btn" onClick={() => go('chart')}>
               <Plus size={14} aria-hidden="true" />
               <span>打开命盘</span>
             </button>

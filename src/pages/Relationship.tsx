@@ -192,7 +192,11 @@ export default function Relationship({
   }
 
   const aMing = palaceByName(activeA.chart, '命宫');
+  const aFuqi = palaceByName(activeA.chart, '夫妻');
+  const aFude = palaceByName(activeA.chart, '福德');
   const bMing = second ? palaceByName(second.chart, '命宫') : undefined;
+  const bFuqi = second ? palaceByName(second.chart, '夫妻') : undefined;
+  const bFude = second ? palaceByName(second.chart, '福德') : undefined;
   const sameChartWarning =
     Boolean(second) &&
     activeA.effectiveDate === second!.effectiveDate &&
@@ -201,11 +205,16 @@ export default function Relationship({
     Boolean(activeA.uncertain) === Boolean(second!.uncertain);
 
   const siHuaBadgeStyle = (hua: '禄' | '权' | '科' | '忌') =>
-    hua === '禄' || hua === '科'
-      ? 'meta-pill accent'
-      : hua === '忌'
-      ? 'meta-pill'
-      : 'meta-pill';
+    hua === '禄'
+      ? 'sihua-badge hua-lu'
+      : hua === '权'
+      ? 'sihua-badge hua-quan'
+      : hua === '科'
+      ? 'sihua-badge hua-ke'
+      : 'sihua-badge hua-ji';
+
+  const siHuaMark = (hua: '禄' | '权' | '科' | '忌') =>
+    hua === '禄' ? '●' : hua === '权' ? '◆' : hua === '科' ? '✦' : '▲';
 
   return (
     <div className="page-stack">
@@ -214,33 +223,34 @@ export default function Relationship({
         title="双人合盘"
         description="从真实相处出发，用大白话看懂两个人处事节奏、吵架和解画风、花钱分工，以及彼此生年四化怎么牵动对方。"
         action={
-          <div className="btn-row">
-            <span className="meta-pill">A · {activeA.form.name || activeA.form.date}</span>
-            {second ? (
-              <button type="button" className="btn btn-secondary" onClick={swapCharts}>
-                <ArrowLeftRight size={15} aria-hidden="true" /> A ⇄ B 互换视角
-              </button>
-            ) : null}
-          </div>
+          second ? (
+            <button type="button" className="btn btn-secondary" onClick={swapCharts}>
+              <ArrowLeftRight size={15} aria-hidden="true" /> A ⇄ B 互换视角
+            </button>
+          ) : undefined
         }
       />
 
       <div className="split-grid-2">
         {/* 第一张命盘控制区 */}
         <section className="card page-stack" style={{ gap: '0.9rem', alignContent: 'start' }}>
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.75rem' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+          <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '0.75rem' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', minWidth: 0 }}>
               <div className="brand-mark" aria-hidden="true">
                 <HeartHandshake size={18} />
               </div>
-              <div>
-                <h2 style={{ fontSize: '1.15rem' }}>命盘 A · {activeA.form.name || '当前命盘'}</h2>
-                <p className="secondary small">
-                  {activeA.form.date} {activeA.form.time || '（未定时刻）'} · {activeA.chart.wuxingJuName}
+              <div style={{ minWidth: 0 }}>
+                <h2 style={{ fontSize: '1.14rem', display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '0.35rem' }}>
+                  <span>命盘 A · {activeA.form.name?.replace(/（示例）$/, '') || '当前命盘'}</span>
+                  {activeA.uncertain ? <span className="meta-pill">参考样本</span> : null}
+                </h2>
+                <p className="secondary small" style={{ marginTop: 2 }}>
+                  <span className="mono">{activeA.form.date}</span> {activeA.form.time || '（未定时刻）'} ·{' '}
+                  <span style={{ whiteSpace: 'nowrap' }}>{activeA.chart.wuxingJuName}</span>
                 </p>
               </div>
             </div>
-            <button type="button" className="btn btn-ghost" onClick={goChart}>
+            <button type="button" className="btn btn-ghost btn-sm" style={{ flexShrink: 0 }} onClick={goChart}>
               去修改
             </button>
           </div>
@@ -249,10 +259,10 @@ export default function Relationship({
             <div className="reading-block-title">基础盘面</div>
             <p className="small">
               命宫：<strong>{aMing ? major(aMing) : '—'}</strong> · 夫妻宫：
-              <strong>{palaceByName(activeA.chart, '夫妻') ? major(palaceByName(activeA.chart, '夫妻')!) : '—'}</strong>
+              <strong>{aFuqi ? major(aFuqi) : '—'}</strong>
             </p>
-            <p className="small muted">
-              农历 {STEM_NAMES[activeA.chart.lunarInfo.yearStem]}
+            <p className="small">
+              福德宫：<strong>{aFude ? major(aFude) : '—'}</strong> · 农历 {STEM_NAMES[activeA.chart.lunarInfo.yearStem]}
               {BRANCH_NAMES[activeA.chart.lunarInfo.yearBranch]} 年生
             </p>
           </div>
@@ -295,13 +305,13 @@ export default function Relationship({
 
           <div className="page-stack" style={{ gap: '0.45rem' }}>
             <span className="small muted">或用名家样本作为 A：</span>
-            <div className="btn-row">
+            <div className="rel-famous-grid">
               {FAMOUS_PERSONS.slice(0, 4).map((person) => (
                 <button
                   type="button"
                   key={person.id}
                   aria-pressed={selectedAId === `famous-${person.id}`}
-                  className={selectedAId === `famous-${person.id}` ? 'btn btn-primary' : 'btn btn-ghost'}
+                  className={selectedAId === `famous-${person.id}` ? 'btn btn-primary btn-sm' : 'btn btn-ghost btn-sm'}
                   onClick={() => loadFamousAs('A', person.id)}
                 >
                   {person.name}
@@ -351,19 +361,20 @@ export default function Relationship({
             </div>
           ) : (
             <div className="info-banner">
-              <strong>提示：</strong> 在「我的命盘」里点“保存”后，这里会自动出现已保存命盘的一键合盘按钮。
+              <strong>提示：</strong> 在「我的命盘」里点“保存”后，这里会自动出现已保存命盘的
+              <span style={{ whiteSpace: 'nowrap' }}>一键合盘按钮。</span>
             </div>
           )}
 
           <div className="page-stack" style={{ gap: '0.45rem' }}>
             <span className="small muted">名家参考示例（一点加载作为 B）：</span>
-            <div className="btn-row">
+            <div className="rel-famous-grid">
               {FAMOUS_PERSONS.slice(0, 4).map((person) => (
                 <button
                   type="button"
                   key={person.id}
                   aria-pressed={selectedBId === `famous-${person.id}`}
-                  className={selectedBId === `famous-${person.id}` ? 'btn btn-primary' : 'btn btn-ghost'}
+                  className={selectedBId === `famous-${person.id}` ? 'btn btn-primary btn-sm' : 'btn btn-secondary btn-sm'}
                   onClick={() => loadFamousAs('B', person.id)}
                 >
                   {person.name}
@@ -372,7 +383,7 @@ export default function Relationship({
             </div>
           </div>
 
-          <details className="disclosure" open={!second || selectedBId === 'manual'}>
+          <details className="disclosure" open={selectedBId === 'manual'}>
             <summary>手动录入 / 修改命盘 B 的出生资料</summary>
             <div className="disclosure-body">
               <BirthEditor
@@ -420,6 +431,18 @@ export default function Relationship({
         </div>
       ) : null}
 
+      {!second ? (
+        <div className="card" style={{ textAlign: 'center', paddingBlock: '2rem' }}>
+          <div className="eyebrow" style={{ justifyContent: 'center' }}>
+            SELECT CHART B
+          </div>
+          <h2 style={{ fontSize: '1.22rem', marginBottom: 6 }}>选好命盘 B，立即展开双向合盘对比</h2>
+          <p className="secondary small" style={{ maxWidth: '52ch', marginInline: 'auto' }}>
+            上方可直接点击「名家参考示例」或本机已保存档案快速体验，也可展开「手动录入」填写对方出生时间。
+          </p>
+        </div>
+      ) : null}
+
       {report && second ? (
         <>
           {/* 1. 大白话总评卡 */}
@@ -433,11 +456,32 @@ export default function Relationship({
               </div>
               <div className="btn-row">
                 <span className="meta-pill">
-                  {report.aName}（命宫 {aMing ? major(aMing) : '—'}）
+                  {report.aName} · 命宫 {aMing ? major(aMing) : '—'}
                 </span>
                 <span className="meta-pill accent">
-                  {report.bName}（命宫 {bMing ? major(bMing) : '—'}）
+                  {report.bName} · 命宫 {bMing ? major(bMing) : '—'}
                 </span>
+              </div>
+            </div>
+
+            <div className="split-grid-2" style={{ gap: '0.7rem' }}>
+              <div className="card-subtle page-stack" style={{ gap: '0.35rem', padding: '0.8rem 0.95rem' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+                  <strong className="small">{report.aName} · 核心三宫</strong>
+                  <span className="meta-pill">{activeA.chart.wuxingJuName}</span>
+                </div>
+                <div className="small secondary">
+                  命宫 <strong>{aMing ? major(aMing) : '—'}</strong> · 夫妻 <strong>{aFuqi ? major(aFuqi) : '—'}</strong> · 福德 <strong>{aFude ? major(aFude) : '—'}</strong>
+                </div>
+              </div>
+              <div className="card-subtle page-stack" style={{ gap: '0.35rem', padding: '0.8rem 0.95rem', borderColor: 'var(--accent-ring)' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+                  <strong className="small">{report.bName} · 核心三宫</strong>
+                  <span className="meta-pill accent">{second.chart.wuxingJuName}</span>
+                </div>
+                <div className="small secondary">
+                  命宫 <strong>{bMing ? major(bMing) : '—'}</strong> · 夫妻 <strong>{bFuqi ? major(bFuqi) : '—'}</strong> · 福德 <strong>{bFude ? major(bFude) : '—'}</strong>
+                </div>
               </div>
             </div>
 
@@ -540,7 +584,9 @@ export default function Relationship({
                   <div key={`ab-${item.siHua}`} className="card-subtle page-stack" style={{ gap: '0.35rem' }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                       <strong className="small">{item.plainTitle}</strong>
-                      <span className={siHuaBadgeStyle(item.siHua)}>化{item.siHua}</span>
+                      <span className={siHuaBadgeStyle(item.siHua)}>
+                        <span aria-hidden="true">{siHuaMark(item.siHua)}</span>化{item.siHua}
+                      </span>
                     </div>
                     <p className="small" style={{ lineHeight: 1.65 }}>
                       {item.plainMeaning}
@@ -561,7 +607,9 @@ export default function Relationship({
                   <div key={`ba-${item.siHua}`} className="card-subtle page-stack" style={{ gap: '0.35rem' }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                       <strong className="small">{item.plainTitle}</strong>
-                      <span className={siHuaBadgeStyle(item.siHua)}>化{item.siHua}</span>
+                      <span className={siHuaBadgeStyle(item.siHua)}>
+                        <span aria-hidden="true">{siHuaMark(item.siHua)}</span>化{item.siHua}
+                      </span>
                     </div>
                     <p className="small" style={{ lineHeight: 1.65 }}>
                       {item.plainMeaning}
