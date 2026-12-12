@@ -9,3 +9,5 @@ dist/
 .workbuddy/
 coverage/
 *.local
+
+qa-shots/
