@@ -176,7 +176,11 @@ export function BirthEditor({
 }) {
   const uid = useId();
   const [advanced, setAdvanced] = useState(false);
-  const [dstOriginalTime, setDstOriginalTime] = useState<string | null>(null);
+  const [dstUndo, setDstUndo] = useState<{
+    date: string;
+    originalTime: string;
+    shiftedTime: string;
+  } | null>(null);
 
   const patch = (x: Partial<BirthForm>) => onChange({ ...value, ...x });
   const changeLunar = (x: Partial<BirthForm>) => {
@@ -231,6 +235,17 @@ export function BirthEditor({
     const shifted = shiftClock({ clockHour: tm[1], clockMinute: tm[2] }, -60);
     return shifted ? formatClock(shifted) : null;
   })();
+  const canRestoreDst =
+    dstUndo !== null &&
+    dstUndo.date === value.date &&
+    dstUndo.shiftedTime === value.time &&
+    dstUndo.originalTime !== value.time;
+
+  useEffect(() => {
+    if (dstUndo && (dstUndo.date !== value.date || dstUndo.shiftedTime !== value.time)) {
+      setDstUndo(null);
+    }
+  }, [dstUndo, value.date, value.time]);
 
   // Live longitude correction estimate for solar mode
   const lngNum = Number(value.longitude);
@@ -518,23 +533,23 @@ export function BirthEditor({
             {value.date} 处于中国大陆 {dstMatch.year} 年夏令时区间（{dstMatch.range?.start}–{dstMatch.range?.end}），若出生记录为当时拨快 1 小时的钟表读数，可手动换算为标准时间（若已换算请忽略）。
           </span>
           <div className="btn-row">
-            {dstOriginalTime && dstOriginalTime !== value.time ? (
+            {canRestoreDst && dstUndo ? (
               <button
                 type="button"
                 className="btn btn-secondary btn-sm"
                 onClick={() => {
-                  patch({ time: dstOriginalTime, timeApprox: false });
-                  setDstOriginalTime(null);
+                  patch({ time: dstUndo.originalTime, timeApprox: false });
+                  setDstUndo(null);
                 }}
               >
-                <RotateCcw size={13} aria-hidden="true" /> 恢复 {dstOriginalTime}
+                <RotateCcw size={13} aria-hidden="true" /> 恢复 {dstUndo.originalTime}
               </button>
             ) : dstShiftedTime ? (
               <button
                 type="button"
                 className="btn btn-secondary btn-sm"
                 onClick={() => {
-                  setDstOriginalTime(value.time);
+                  setDstUndo({ date: value.date, originalTime: value.time, shiftedTime: dstShiftedTime });
                   patch({ time: dstShiftedTime, timeApprox: false });
                 }}
               >
