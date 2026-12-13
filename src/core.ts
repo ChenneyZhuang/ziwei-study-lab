@@ -28,7 +28,7 @@ export type BirthForm = {
   name:string; date:string; time:string; unknownTime:boolean; gender:''|'male'|'female';
   correction:'clock'|'solar'; longitude:string; standardOffset:string; actualOffset:string;
   late:'next-day'|'current-day'; leap:LunarMonthPolicy; brightness:SchoolBrightnessKind;
-  cityName?:string; timeApprox?:boolean;
+  cityName?:string; timeApprox?:boolean; dstAdjusted?:boolean;
   calendar?:'solar'|'lunar'; lunarYear?:string; lunarMonth?:string; lunarDay?:string; lunarLeap?:boolean;
 };
 export type ChartResult = { chart:ZiweiChart; form:BirthForm; effectiveDate:string; branch:number; solarClock:string; details:string[]; id:string; uncertain?:boolean };
@@ -50,6 +50,22 @@ export function solarFormLunar(date:string){
  const lunar=Solar.fromYmd(y,month,day).getLunar();if(lunar.getYear()<1900||lunar.getYear()>2050)return null;
  return {lunarYear:String(lunar.getYear()),lunarMonth:String(Math.abs(lunar.getMonth())),lunarDay:String(lunar.getDay()),lunarLeap:lunar.getMonth()<0};
 }
+// Work in UTC so the browser's own time zone never affects a civil clock edit.
+export function toggleManualDst(form: BirthForm): BirthForm | null {
+  if (form.unknownTime || !form.date || !form.time) return null;
+  const clock = new Date(`${form.date}T${form.time}:00Z`);
+  if (Number.isNaN(clock.getTime()) || clock.toISOString().slice(0, 16) !== `${form.date}T${form.time}`) return null;
+  clock.setUTCHours(clock.getUTCHours() + (form.dstAdjusted ? 1 : -1));
+  const date = clock.toISOString().slice(0, 10);
+  const time = clock.toISOString().slice(11, 16);
+  const lunar = form.calendar === 'lunar' ? solarFormLunar(date) : null;
+  if (form.calendar === 'lunar' && !lunar) return null;
+  const next = { ...form, ...lunar, date, time };
+  if (form.dstAdjusted) delete next.dstAdjusted;
+  else next.dstAdjusted = true;
+  return next;
+}
+
 /** Resolve a clock minute before chart generation; reused to cover all possible minutes. */
 export function resolveBirthTime(input:BirthForm) {
   if(input.calendar==='lunar'){const converted=lunarFormDate(input);if(!converted||converted!==input.date)throw new Error('请填写真实存在的农历日期，并确认闰月设置。')}
@@ -67,14 +83,17 @@ export function resolveBirthTime(input:BirthForm) {
   const details:string[]=[];
   if(input.calendar==='lunar')details.push(`农历 ${input.lunarYear} 年${input.lunarLeap?'闰':''}${input.lunarMonth} 月 ${input.lunarDay} 日 → 公历 ${input.date}。`);
   if(input.timeApprox)details.push('出生钟表时间使用所选时段的代表时刻，具体分钟尚未核实。');
+  if(input.dstAdjusted)details.push('输入时间已手动减去夏令时 1 小时，按标准时间处理。');
   if(input.correction==='solar') {
-    if(input.longitude.trim()==='' || input.standardOffset.trim()==='' || input.actualOffset.trim()==='') throw new Error('真太阳时校正需要经度、标准时区和出生时实际时区。');
-    longitude=Number(input.longitude); const std=Number(input.standardOffset),actual=Number(input.actualOffset);
+    const actualOffset=input.dstAdjusted ? input.standardOffset : input.actualOffset;
+    if(input.longitude.trim()==='' || input.standardOffset.trim()==='' || actualOffset.trim()==='') throw new Error('真太阳时校正需要经度、标准时区和出生时实际时区。');
+    longitude=Number(input.longitude); const std=Number(input.standardOffset),actual=Number(actualOffset);
     if(!Number.isFinite(longitude) || Math.abs(longitude)>180 || !Number.isFinite(std)||std< -12||std>14||!Number.isFinite(actual)||actual< -12||actual>14) throw new Error('经度需在 -180 至 180，UTC 时区需在 -12 至 +14 之间。');
     offset=std*60;
     const standard=new Date(Date.UTC(year,month-1,day,hh,mm)-(actual-std)*3600000);
     baseDate={year:standard.getUTCFullYear(),month:standard.getUTCMonth()+1,day:standard.getUTCDate()}; clockHour=standard.getUTCHours(); clockMinute=standard.getUTCMinutes();
-    details.push(`实际 UTC${actual>=0?'+':''}${actual} → 标准 UTC${std>=0?'+':''}${std}；经度 ${longitude}°`);
+    if(input.dstAdjusted) details.push(`标准 UTC${std>=0?'+':''}${std}；经度 ${longitude}°`);
+    else details.push(`实际 UTC${actual>=0?'+':''}${actual} → 标准 UTC${std>=0?'+':''}${std}；经度 ${longitude}°`);
     if(actual!==std) details.push(`先将出生钟表时间换算为标准时间 ${formatDate(baseDate)} ${pad(clockHour)}:${pad(clockMinute)}。`);
   }
   const solar=calculateTrueSolarTime({...baseDate,clockHour,clockMinute,longitude,utcOffsetMinutes:offset});
@@ -83,7 +102,7 @@ export function resolveBirthTime(input:BirthForm) {
   if(effective.year<1900||effective.year>2050) throw new EffectiveDateRangeError('换日或时间校正后的日期超出 1900—2050 支持范围，请核对出生时间、时区与排盘口径。');
   const effectiveDate=formatDate(effective);
   if(input.correction==='solar') details.push(`真太阳时 ${formatTrueSolarClock(solar,true)}；经度修正 ${solar.longitudeCorrectionMinutes.toFixed(1)} 分钟，均时差 ${solar.equationOfTimeMinutes.toFixed(1)} 分钟。`);
-  else details.push('未做真太阳时、时区或夏令时修正，直接按输入钟表时间排盘。');
+  else if(!input.dstAdjusted) details.push('未做真太阳时、时区或夏令时修正，直接按输入钟表时间排盘。');
   details.push(`排盘日 ${effectiveDate} · ${BRANCHES[solar.branch]}时；晚子时${input.late==='next-day'?'换至次日':'按当日'}；闰月：${LEAP_LABEL[input.leap]}。`);
   return {effective,effectiveDate,solar,details,longitude,original:{year,month,day,clockHour:hh,clockMinute:mm}};
 }

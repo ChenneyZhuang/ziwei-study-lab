@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useState } from 'react';
+import { useId, useMemo, useState } from 'react';
 import { ArrowLeftRight, BookmarkCheck, HeartHandshake, Sparkles, UserPlus } from 'lucide-react';
 import {
   BRANCH_NAMES,
@@ -33,17 +33,36 @@ export default function Relationship({
   const [localA, setLocalA] = useState<ChartResult | null>(null);
   const [selectedAId, setSelectedAId] = useState<string>('');
 
+  const [manualOpen, setManualOpen] = useState(false);
+  const [editorVersion, setEditorVersion] = useState(0);
   const [form, setForm] = useState<BirthForm>({ ...DEFAULT_FORM });
-  const [second, setSecond] = useState<ChartResult | null>(null);
-  const [selectedBId, setSelectedBId] = useState<string>('');
-  const [choices, setChoices] = useState<ReturnType<typeof candidatePeriods>['periods']>([]);
+  const [selectedBId, setSelectedBId] = useState('');
   const [error, setError] = useState('');
+  const [{ second, choices }, setComparison] = useState<{
+    second: ChartResult | null;
+    choices: ReturnType<typeof candidatePeriods>['periods'];
+  }>({ second: null, choices: [] });
 
-  // Keep synced if parent current chart changes and user hasn't swapped/overridden A manually
-  useEffect(() => {
-    setLocalA(null);
-    setSelectedAId('');
-  }, [first?.id]);
+  const changePair = (chart: ChartResult | null, source: string) => {
+    setError('');
+    setComparison({ second: chart, choices: [] });
+    setSelectedBId(source);
+    setForm(chart?.form ?? DEFAULT_FORM);
+    setManualOpen(false);
+    setEditorVersion((version) => version + 1);
+  };
+
+  const selectPerson = (target: 'A' | 'B', chart: ChartResult | null, source: string) => {
+    if (target === 'A') {
+      setLocalA(chart);
+      setSelectedAId(source);
+      // Restoring after a swap must not put the original chart on both sides.
+      if (!chart && first && second === first) changePair(localA, selectedAId);
+      else changePair(second, selectedBId);
+    } else {
+      changePair(chart, source);
+    }
+  };
 
   const activeA = localA ?? first;
 
@@ -61,34 +80,16 @@ export default function Relationship({
   );
 
   const loadSavedAs = (target: 'A' | 'B', item: { saved: Saved; chart: ChartResult }) => {
-    setError('');
-    setChoices([]);
-    if (target === 'A') {
-      setLocalA(item.chart);
-      setSelectedAId(item.saved.id);
-    } else {
-      setForm(item.saved.form);
-      setSecond(item.chart);
-      setSelectedBId(item.saved.id);
-    }
+    selectPerson(target, item.chart, item.saved.id);
   };
 
   const loadFamousAs = (target: 'A' | 'B', personId: string) => {
     const person = FAMOUS_PERSONS.find((p) => p.id === personId);
     if (!person) return;
-    setError('');
-    setChoices([]);
     try {
       const f = famousBirthForm(person);
       const r: ChartResult = { ...makeChart(f), id: `famous-${person.id}`, uncertain: true };
-      if (target === 'A') {
-        setLocalA(r);
-        setSelectedAId(`famous-${person.id}`);
-      } else {
-        setForm(f);
-        setSecond(r);
-        setSelectedBId(`famous-${person.id}`);
-      }
+      selectPerson(target, r, r.id);
     } catch {
       setError('加载名人示例失败，请改用手动录入或已保存命盘。');
     }
@@ -96,18 +97,20 @@ export default function Relationship({
 
   const swapCharts = () => {
     if (!activeA || !second) return;
-    const prevA = activeA;
-    const prevB = second;
-    setLocalA(prevB);
-    setSecond(prevA);
-    setForm(prevA.form);
-    const oldAId = selectedAId;
+    setLocalA(second === first ? null : second);
     setSelectedAId(selectedBId);
-    setSelectedBId(oldAId);
+    changePair(activeA, selectedAId);
+  };
+
+  const editForm = (next: BirthForm) => {
+    setForm(next);
+    setError('');
+    setSelectedBId('');
+    setComparison({ second: null, choices: [] });
   };
 
   const submit = () => {
-    setError('');
+    editForm(form);
     try {
       if (form.unknownTime) {
         const res = candidatePeriods(form);
@@ -115,13 +118,11 @@ export default function Relationship({
           setError('无法为这一天生成候选时辰，请检查出生日期。');
           return;
         }
-        setChoices(res.periods);
-        setSecond({ ...res.periods[0].result, uncertain: true });
+        setComparison({ second: res.periods[0].result, choices: res.periods });
         setSelectedBId('manual');
         return;
       }
-      setChoices([]);
-      setSecond(makeChart(form));
+      setComparison({ second: makeChart(form), choices: [] });
       setSelectedBId('manual');
     } catch (e) {
       setError(e instanceof Error ? e.message : '无法生成第二张命盘。');
@@ -267,20 +268,17 @@ export default function Relationship({
             </p>
           </div>
 
-          {savedCharts.length > 0 ? (
+          {savedCharts.length > 0 || (first && localA) ? (
             <div className="page-stack" style={{ gap: '0.45rem' }}>
               <div className="eyebrow" style={{ marginBottom: 0 }}>
-                <BookmarkCheck size={13} aria-hidden="true" /> 切换 A 为本机已保存命盘
+                <BookmarkCheck size={13} aria-hidden="true" /> 切换命盘 A
               </div>
               <div className="btn-row">
                 {first && localA ? (
                   <button
                     type="button"
                     className="btn btn-ghost"
-                    onClick={() => {
-                      setLocalA(null);
-                      setSelectedAId('');
-                    }}
+                    onClick={() => selectPerson('A', null, '')}
                   >
                     恢复当前排盘
                   </button>
@@ -383,12 +381,13 @@ export default function Relationship({
             </div>
           </div>
 
-          <details className="disclosure" open={selectedBId === 'manual'}>
+          <details className="disclosure" open={manualOpen} onToggle={(e) => setManualOpen(e.currentTarget.open)}>
             <summary>手动录入 / 修改命盘 B 的出生资料</summary>
             <div className="disclosure-body">
               <BirthEditor
                 value={form}
-                onChange={setForm}
+                key={editorVersion}
+                onChange={editForm}
                 onSubmit={submit}
                 buttonText="生成对方命盘并合盘"
               />
@@ -410,10 +409,12 @@ export default function Relationship({
                   return (
                     <button
                       type="button"
-                      key={c.result.branch}
-                      aria-pressed={second?.branch === c.result.branch}
-                      className={second?.branch === c.result.branch ? 'btn btn-primary' : 'btn btn-secondary'}
-                      onClick={() => setSecond({ ...c.result, uncertain: true })}
+                      key={c.result.id}
+                      aria-pressed={second?.id === c.result.id}
+                      className={second?.id === c.result.id ? 'btn btn-primary' : 'btn btn-secondary'}
+                      onClick={() => setComparison((current) =>
+                        current.choices.includes(c) ? { ...current, second: c.result } : current
+                      )}
                     >
                       {BRANCH_NAMES[c.result.branch]}时 ({c.start}–{c.end}) · 命宫 {major(mingPalace)}
                     </button>

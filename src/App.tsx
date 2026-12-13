@@ -343,6 +343,25 @@ function defaultFlowDate(): string {
   return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
 }
 
+function initialChartView(): ChartViewState {
+  return { readingTopic: 'overview', selected: null, view: 'natal', date: defaultFlowDate(), flowTime: '12:00' };
+}
+
+export function stepFlowDate(date: string, view: ChartViewLayer, direction: -1 | 1): string {
+  const d = new Date(`${date}T12:00:00Z`);
+  if (Number.isNaN(d.getTime())) return date;
+  if (view === 'year' || view === 'month') {
+    const day = d.getUTCDate();
+    d.setUTCMonth(d.getUTCMonth() + direction * (view === 'year' ? 12 : 1), 1);
+    const last = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).getUTCDate();
+    d.setUTCDate(Math.min(day, last));
+  } else {
+    d.setUTCDate(d.getUTCDate() + direction);
+  }
+  const next = d.toISOString().slice(0, 10);
+  return next >= '1900-01-01' && next <= '2100-12-31' ? next : date;
+}
+
 export function ChartPage({
   form,
   setForm,
@@ -378,13 +397,7 @@ export function ChartPage({
 }) {
   const [error, setError] = useState('');
   const [formOpen, setFormOpen] = useState(!result);
-  const [localViewState, setLocalViewState] = useState<ChartViewState>(() => ({
-    readingTopic: 'overview',
-    selected: null,
-    view: 'natal',
-    date: defaultFlowDate(),
-    flowTime: '12:00',
-  }));
+  const [localViewState, setLocalViewState] = useState<ChartViewState>(initialChartView);
   const activeView = viewState ?? localViewState;
   const updateView = onViewStateChange ?? setLocalViewState;
   const { readingTopic, selected, view, date, flowTime } = activeView;
@@ -398,7 +411,7 @@ export function ChartPage({
   useEffect(() => {
     if (prevResultIdRef.current !== result?.id) {
       prevResultIdRef.current = result?.id;
-      updateView((prev) => ({ ...prev, readingTopic: 'overview', selected: null }));
+      if (!viewState) setLocalViewState(initialChartView());
     }
   }, [result?.id]);
 
@@ -809,15 +822,7 @@ export function ChartPage({
                                   type="button"
                                   className="btn btn-secondary btn-sm"
                                   aria-label={view === 'year' ? '上一年' : view === 'month' ? '上一月' : '上一日'}
-                                  onClick={() => {
-                                    const d = new Date(`${date || '2026-01-01'}T12:00:00Z`);
-                                    if (Number.isNaN(d.getTime())) return;
-                                    if (view === 'year') d.setUTCFullYear(d.getUTCFullYear() - 1);
-                                    else if (view === 'month') d.setUTCMonth(d.getUTCMonth() - 1);
-                                    else d.setUTCDate(d.getUTCDate() - 1);
-                                    const next = d.toISOString().slice(0, 10);
-                                    if (next >= '1900-01-01' && next <= '2100-12-31') setDate(next);
-                                  }}
+                                  onClick={() => setDate(stepFlowDate(date, view, -1))}
                                 >
                                   −1
                                 </button>
@@ -835,15 +840,7 @@ export function ChartPage({
                                   type="button"
                                   className="btn btn-secondary btn-sm"
                                   aria-label={view === 'year' ? '下一年' : view === 'month' ? '下一月' : '下一日'}
-                                  onClick={() => {
-                                    const d = new Date(`${date || '2026-01-01'}T12:00:00Z`);
-                                    if (Number.isNaN(d.getTime())) return;
-                                    if (view === 'year') d.setUTCFullYear(d.getUTCFullYear() + 1);
-                                    else if (view === 'month') d.setUTCMonth(d.getUTCMonth() + 1);
-                                    else d.setUTCDate(d.getUTCDate() + 1);
-                                    const next = d.toISOString().slice(0, 10);
-                                    if (next >= '1900-01-01' && next <= '2100-12-31') setDate(next);
-                                  }}
+                                  onClick={() => setDate(stepFlowDate(date, view, 1))}
                                 >
                                   +1
                                 </button>
@@ -1025,16 +1022,10 @@ export default function App() {
   const [toast, setToast] = useState('');
   const [theme, setTheme] = useState<'light' | 'dark'>('light');
   const [libraryReq, setLibraryReq] = useState<{ query: string; seq: number }>({ query: '', seq: 0 });
-  const [chartViewState, setChartViewState] = useState<ChartViewState>(() => ({
-    readingTopic: 'overview',
-    selected: null,
-    view: 'natal',
-    date: defaultFlowDate(),
-    flowTime: '12:00',
-  }));
+  const [chartViewState, setChartViewState] = useState<ChartViewState>(initialChartView);
 
   useEffect(() => {
-    setChartViewState((prev) => ({ ...prev, readingTopic: 'overview', selected: null }));
+    setChartViewState(initialChartView());
   }, [result?.id]);
 
   const headerRef = useRef<HTMLDivElement>(null);
@@ -1310,7 +1301,7 @@ export default function App() {
         inheritedUncertainty={chartTimeUncertain(form, result)}
       />
     ) : page === 'relationship' ? (
-      <Relationship first={current} saved={saved} goChart={() => go('chart')} />
+      <Relationship key={current?.id} first={current} saved={saved} goChart={() => go('chart')} />
     ) : page === 'similar' ? (
       <Similar current={current} goChart={() => go('chart')} />
     ) : page === 'liuren' ? (

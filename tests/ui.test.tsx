@@ -1,8 +1,8 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import assert from 'node:assert/strict';
-import App, { ChartPage } from '../src/App';
+import App, { ChartPage, stepFlowDate } from '../src/App';
 import { BirthEditor, selectBirthCity } from '../src/components';
-import { DEFAULT_FORM, makeChart } from '../src/core';
+import { DEFAULT_FORM, makeChart, toggleManualDst, solarFormLunar, lunarFormDate } from '../src/core';
 import Assistant from '../src/pages/Assistant';
 import Compare from '../src/pages/Compare';
 import Library from '../src/pages/Library';
@@ -12,6 +12,36 @@ import Similar from '../src/pages/Similar';
 import Liuren from '../src/pages/Liuren';
 
 const form={...DEFAULT_FORM,date:'1990-01-01',time:'08:00',gender:'female' as const};
+for (const [date, layer, delta, expected] of [
+  ['2026-01-31', 'month', 1, '2026-02-28'],
+  ['2026-03-31', 'month', -1, '2026-02-28'],
+  ['2024-01-31', 'month', 1, '2024-02-29'],
+  ['2024-03-31', 'month', -1, '2024-02-29'],
+  ['2024-02-29', 'year', -1, '2023-02-28'],
+  ['2024-02-29', 'year', 1, '2025-02-28'],
+  ['2024-02-29', 'day', 1, '2024-03-01'],
+  ['2026-12-31', 'month', 1, '2027-01-31'],
+  ['2100-12-31', 'day', 1, '2100-12-31'],
+  ['1900-01-01', 'month', -1, '1900-01-01'],
+] as const) assert.equal(stepFlowDate(date, layer, delta), expected);
+
+const original = { ...form, date: '1990-07-10', time: '00:30', timeApprox: true,
+  calendar: 'lunar' as const, ...solarFormLunar('1990-07-10'),
+  correction: 'solar' as const, longitude: '120', standardOffset: '8', actualOffset: '9' };
+const shifted = toggleManualDst(original)!;
+assert.equal(shifted.date, '1990-07-09');
+assert.equal(shifted.time, '23:30');
+assert.equal(lunarFormDate(shifted), shifted.date);
+assert.equal(makeChart(shifted).uncertain, true);
+assert.deepEqual(toggleManualDst(shifted), original);
+for (const late of ['next-day', 'current-day'] as const) {
+  const manual = makeChart({ ...shifted, late });
+  const automatic = makeChart({ ...original, late });
+  assert.equal(manual.solarClock, automatic.solarClock);
+  assert.equal(manual.effectiveDate, automatic.effectiveDate);
+  assert.equal(manual.branch, automatic.branch);
+}
+
 const chart=makeChart(form);
 const noop=()=>{};
 Object.defineProperty(globalThis,'localStorage',{value:{getItem:()=>null},configurable:true});
@@ -30,6 +60,11 @@ assert.ok(html.includes('十二宫清单')&&html.includes('四方盘面'),'移�
 assert.ok(html.includes('向右滚动解读主题')&&html.includes('典籍直查'),'解读滚轮箭头与典籍联动入口应存在');
 const decadeHtml=renderToStaticMarkup(<ChartPage form={form} setForm={noop} result={chart} setResult={noop} go={noop} save={noop} saved={[]} openSaved={noop} removeSaved={noop} exportSaved={noop} importSaved={noop} storageError="" viewState={{readingTopic:'overview',selected:null,view:'decade',date:'2026-06-01',flowTime:'12:00'}} onViewStateChange={noop}/>);
 assert.ok(decadeHtml.includes('decade-strip')&&decadeHtml.includes('快捷切换十年大限'),'大限快捷条应能随状态保持与渲染');
+const leapMonth = { ...form, calendar: 'lunar' as const, date: '', lunarYear: '2023', lunarMonth: '2', lunarLeap: true, lunarDay: '30' };
+assert.match(renderToStaticMarkup(<BirthEditor value={leapMonth} onChange={noop} onSubmit={noop}/>), /小月（共 29 天）/);
+assert.throws(() => makeChart(leapMonth), /农历日期/);
+assert.equal(lunarFormDate({ ...leapMonth, lunarDay: '29' }), '2023-04-19');
+assert.doesNotMatch(renderToStaticMarkup(<BirthEditor value={original} onChange={noop} onSubmit={noop}/>), /按夏令时减/);
 const dst=renderToStaticMarkup(<BirthEditor value={{...form,date:'1990-07-01',time:'09:00',correction:'solar'}} onChange={noop} onSubmit={noop}/>);
 assert.ok(dst.includes('历史夏令时提示')&&dst.includes('按夏令时减 1 小时'),'中国夏令时历史区间应给出提示与换算按钮');
 const libLinked=renderToStaticMarkup(<Library currentChart={chart}/>);

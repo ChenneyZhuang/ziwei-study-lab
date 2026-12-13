@@ -24,11 +24,11 @@ import {
   patterns,
   shierShenForChart,
   solarFormLunar,
+  toggleManualDst,
   type BirthForm,
   type ChartResult,
 } from './core';
 import { PROVINCES } from './vendor/ziwei/cities';
-import { formatClock, shiftClock } from './vendor/ziwei/clock-adjust';
 import { STEMS } from './vendor/ziwei/constants';
 import { chinaDSTRange, isChinaDST } from './vendor/ziwei/dst-cn';
 import { leapMonthOfLunarYear, lunarMonthDayCount } from './vendor/ziwei/lunar-solar';
@@ -176,16 +176,16 @@ export function BirthEditor({
 }) {
   const uid = useId();
   const [advanced, setAdvanced] = useState(false);
-  const [dstUndo, setDstUndo] = useState<{
-    date: string;
-    originalTime: string;
-    shiftedTime: string;
-  } | null>(null);
-
-  const patch = (x: Partial<BirthForm>) => onChange({ ...value, ...x });
+  const patch = (x: Partial<BirthForm>) => {
+    const next = { ...value, ...x };
+    if (next.date !== value.date || next.time !== value.time) {
+      delete next.dstAdjusted;
+    }
+    onChange(next);
+  };
   const changeLunar = (x: Partial<BirthForm>) => {
     const next = { ...value, ...x, calendar: 'lunar' as const };
-    onChange({ ...next, date: lunarFormDate(next) });
+    patch({ ...next, date: lunarFormDate(next) });
   };
   const switchCalendar = (calendar: 'solar' | 'lunar') => {
     if ((value.calendar || 'solar') === calendar) return;
@@ -228,24 +228,9 @@ export function BirthEditor({
     if (!isChinaDST(y, mo, d)) return null;
     return { year: y, range: chinaDSTRange(y) };
   })();
-  const dstShiftedTime = (() => {
-    if (!dstMatch || value.unknownTime) return null;
-    const tm = /^(\d{2}):(\d{2})$/.exec(value.time);
-    if (!tm) return null;
-    const shifted = shiftClock({ clockHour: tm[1], clockMinute: tm[2] }, -60);
-    return shifted ? formatClock(shifted) : null;
-  })();
-  const canRestoreDst =
-    dstUndo !== null &&
-    dstUndo.date === value.date &&
-    dstUndo.shiftedTime === value.time &&
-    dstUndo.originalTime !== value.time;
-
-  useEffect(() => {
-    if (dstUndo && (dstUndo.date !== value.date || dstUndo.shiftedTime !== value.time)) {
-      setDstUndo(null);
-    }
-  }, [dstUndo, value.date, value.time]);
+  const dstTarget = (dstMatch || value.dstAdjusted) ? toggleManualDst(value) : null;
+  const zoneConversion = value.correction === 'solar' && value.actualOffset.trim() !== '' &&
+    value.standardOffset.trim() !== '' && Number(value.actualOffset) !== Number(value.standardOffset);
 
   // Live longitude correction estimate for solar mode
   const lngNum = Number(value.longitude);
@@ -452,8 +437,7 @@ export function BirthEditor({
                 )}
               </div>
             ) : null}
-            {!value.lunarLeap &&
-            lunarMonthDays > 0 &&
+            {lunarMonthDays === 29 &&
             Number.isInteger(lunarDayNum) &&
             lunarDayNum > lunarMonthDays ? (
               <p className="small" style={{ color: 'var(--seal)', marginTop: '0.35rem' }}>
@@ -511,6 +495,9 @@ export function BirthEditor({
             onChange={(e) => patch({ time: e.target.value, timeApprox: Boolean(e.target.value) })}
           >
             <option value="">直接输入具体时间</option>
+            {value.timeApprox && !TIME_HINTS.some(([time]) => time === value.time) && (
+              <option value={value.time}>约 {value.time}（已换算）</option>
+            )}
             {TIME_HINTS.map(([time, label]) => (
               <option key={time} value={time}>
                 {label}
@@ -526,37 +513,26 @@ export function BirthEditor({
         </div>
       ) : null}
 
-      {dstMatch && !value.unknownTime ? (
+      {(dstMatch || value.dstAdjusted) && !value.unknownTime ? (
         <div className="info-banner" role="status" style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem 0.85rem', alignItems: 'center', justifyContent: 'space-between' }}>
           <span className="small">
             <strong>历史夏令时提示：</strong>
-            {value.date} 处于中国大陆 {dstMatch.year} 年夏令时区间（{dstMatch.range?.start}–{dstMatch.range?.end}），若出生记录为当时拨快 1 小时的钟表读数，可手动换算为标准时间（若已换算请忽略）。
+            {value.dstAdjusted
+              ? '已手动减去 1 小时，当前为标准时间。真太阳时计算不会再次扣减时差。'
+              : `${value.date} 处于中国大陆 ${dstMatch?.year} 年夏令时区间（${dstMatch?.range?.start}–${dstMatch?.range?.end}）。${zoneConversion
+                ? '真太阳时将按实际与标准时区的差值换算，请输入原始钟表时间。'
+                : '若出生记录为当时拨快 1 小时的钟表读数，可手动换算为标准时间（若已换算请忽略）。'}`}
           </span>
-          <div className="btn-row">
-            {canRestoreDst && dstUndo ? (
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm"
-                onClick={() => {
-                  patch({ time: dstUndo.originalTime, timeApprox: false });
-                  setDstUndo(null);
-                }}
-              >
-                <RotateCcw size={13} aria-hidden="true" /> 恢复 {dstUndo.originalTime}
-              </button>
-            ) : dstShiftedTime ? (
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm"
-                onClick={() => {
-                  setDstUndo({ date: value.date, originalTime: value.time, shiftedTime: dstShiftedTime });
-                  patch({ time: dstShiftedTime, timeApprox: false });
-                }}
-              >
-                按夏令时减 1 小时（改为 {dstShiftedTime}）
-              </button>
-            ) : null}
-          </div>
+          {dstTarget && (value.dstAdjusted || !zoneConversion) ? (
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => onChange(dstTarget)}
+            >
+              {value.dstAdjusted ? <><RotateCcw size={13} aria-hidden="true" /> 恢复 </> : '按夏令时减 1 小时，改为 '}
+              {dstTarget.date !== value.date ? `${dstTarget.date} ` : ''}{dstTarget.time}
+            </button>
+          ) : null}
         </div>
       ) : null}
 
@@ -564,7 +540,11 @@ export function BirthEditor({
         <input
           type="checkbox"
           checked={value.unknownTime}
-          onChange={(e) => patch({ unknownTime: e.target.checked })}
+          onChange={(e) => {
+            // Candidates span the recorded civil day, even after a midnight adjustment.
+            const original = value.dstAdjusted && dstTarget ? dstTarget : value;
+            onChange({ ...original, unknownTime: e.target.checked });
+          }}
         />
         <span>出生时间不确定，查看多个候选时辰</span>
         <CircleHelp size={15} className="muted" aria-hidden="true" />
@@ -676,7 +656,7 @@ export function BirthEditor({
 
               <div className="form-field">
                 <label className="form-label" htmlFor={actId}>
-                  出生时实际时区 <span className="muted small">（UTC 小时）</span>
+                  {value.dstAdjusted ? '已换算至标准时区' : '出生时实际时区'} <span className="muted small">（UTC 小时）</span>
                 </label>
                 <div style={{ display: 'flex', gap: '0.45rem', alignItems: 'center' }}>
                   <input
@@ -688,10 +668,11 @@ export function BirthEditor({
                     max="14"
                     step="0.25"
                     placeholder="需按出生时核对"
-                    value={value.actualOffset}
+                    disabled={value.dstAdjusted}
+                    value={value.dstAdjusted ? value.standardOffset : value.actualOffset}
                     onChange={(e) => patch({ actualOffset: e.target.value })}
                   />
-                  {value.standardOffset.trim() !== '' && value.actualOffset.trim() === '' ? (
+                  {!value.dstAdjusted && value.standardOffset.trim() !== '' && value.actualOffset.trim() === '' ? (
                     <button
                       type="button"
                       className="btn btn-secondary btn-sm"
@@ -710,7 +691,8 @@ export function BirthEditor({
               {solarEstimateMin !== null
                 ? `经度偏差约 ${solarEstimateMin > 0 ? '+' : ''}${solarEstimateMin} 分钟（均时差在排盘时一并计入）。`
                 : '城市经度和标准时区是参考值；'}
-              更换城市或标准时区后，请重新核对并填写出生时实际时区。实际偏移与标准偏移不同时，系统先换算为标准时间。
+              {value.dstAdjusted ? '当前输入已是标准时间。如需按实际时区换算，请先恢复原始钟表时间。' :
+                '更换城市或标准时区后，请重新核对并填写出生时实际时区。实际偏移与标准偏移不同时，系统先换算为标准时间。'}
             </p>
           </div>
         ) : null}
@@ -933,6 +915,11 @@ export function ChartBoard({
   const oppBranch = (focusBranch + 6) % 12;
   const triBranchA = (focusBranch + 4) % 12;
   const triBranchB = (focusBranch + 8) % 12;
+  // Anchor the list when opened. Moving focus must not reorder the next key target.
+  const [anchor, setAnchor] = useState({ id: result.id, branch: focusBranch });
+  const first = anchor.id === result.id ? anchor.branch : c.mingGongBranch;
+  const group = [first, (first + 6) % 12, (first + 4) % 12, (first + 8) % 12];
+  const cardBranches = [...group, ...DISPLAY_BRANCH_ORDER.filter((b) => !group.includes(b))];
   const hasActiveSanfang = selected !== null || highlightBranch !== undefined;
 
   const shierShen = shierShenForChart(result, highlightBranch);
@@ -958,16 +945,9 @@ export function ChartBoard({
     if (e.key === 'Home') {
       nextBranch = c.mingGongBranch;
     } else if (mobileView === 'cards') {
-      const cardOrder = [
-        focusBranch,
-        oppBranch,
-        triBranchA,
-        triBranchB,
-        ...c.palaces.map((p) => p.branch).filter((b) => ![focusBranch, oppBranch, triBranchA, triBranchB].includes(b)),
-      ];
-      const idx = cardOrder.indexOf(branch);
-      if (e.key === 'ArrowRight' || e.key === 'ArrowDown') nextBranch = cardOrder[(idx + 1) % cardOrder.length];
-      else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') nextBranch = cardOrder[(idx - 1 + cardOrder.length) % cardOrder.length];
+      const idx = cardBranches.indexOf(branch);
+      if (e.key === 'ArrowRight' || e.key === 'ArrowDown') nextBranch = cardBranches[(idx + 1) % cardBranches.length];
+      else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') nextBranch = cardBranches[(idx - 1 + cardBranches.length) % cardBranches.length];
     } else {
       const pos = PALACE_POS[branch];
       const findAt = (col: number, row: number) =>
@@ -1133,14 +1113,6 @@ export function ChartBoard({
     );
   };
 
-  const cardBranches = [
-    focusBranch,
-    oppBranch,
-    triBranchA,
-    triBranchB,
-    ...DISPLAY_BRANCH_ORDER.filter((b) => ![focusBranch, oppBranch, triBranchA, triBranchB].includes(b)),
-  ];
-
   return (
     <div className="page-stack" style={{ gap: '0.65rem' }}>
       <div className="chart-mobile-bar">
@@ -1158,13 +1130,16 @@ export function ChartBoard({
             type="button"
             className={`seg-btn ${mobileView === 'cards' ? 'active' : ''}`}
             aria-pressed={mobileView === 'cards'}
-            onClick={() => setMobileView('cards')}
+            onClick={() => {
+              setAnchor({ id: result.id, branch: focusBranch });
+              setMobileView('cards');
+            }}
           >
             <List size={14} aria-hidden="true" style={{ marginRight: 4, verticalAlign: '-2px' }} />
             十二宫清单
           </button>
         </div>
-        {mobileView === 'grid' ? <span className="small muted">左右滑览全盘 · 点击宫位高亮三方</span> : <span className="small muted">已将三方四正置顶排布</span>}
+        {mobileView === 'grid' ? <span className="small muted">左右滑览全盘 · 点击宫位高亮三方</span> : <span className="small muted">再点「十二宫清单」可将所选宫的三方四正置顶</span>}
       </div>
 
       {mobileView === 'cards' ? (
